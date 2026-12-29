@@ -76,7 +76,11 @@
     #scroll-media.video-ready #hero-poster { opacity: 0; }
     #scroll-media.video-ready #scroll-video { opacity: 1; }
 
-    html.hero-static .intro-spacer { height: 100vh; }
+    #scroll-media.scene-offscreen,
+    .scroll-story.scene-offscreen { visibility: hidden; }
+    .scroll-story.scene-offscreen .story-panel { visibility: hidden; transition: none; }
+
+    html.hero-static .intro-spacer { height: 100vh; height: 100svh; }
     html.hero-static .story-panel:not(#panel-1) { display: none; }
 
     .scroll-story {
@@ -98,11 +102,15 @@
       -webkit-backdrop-filter: blur(16px) saturate(120%);
       box-shadow: 0 18px 48px rgba(0,0,0,0.12);
       opacity: 0;
-      transition: opacity 0.45s ease;
-      will-change: opacity;
+      visibility: hidden;
+      transition: opacity 0.45s ease, visibility 0s linear 0.45s;
     }
 
-    .story-panel.active { opacity: 1; }
+    .story-panel.active {
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.45s ease, visibility 0s;
+    }
     .story-panel.left { left: 6%; }
     .story-panel.right { right: 6%; }
 
@@ -158,7 +166,9 @@
     }
 
     .intro-spacer {
+      --hero-screen-count: 4.2;
       height: 420vh;
+      height: 420svh;
       position: relative;
     }
 
@@ -213,6 +223,9 @@
         bottom: 7%;
         transform: none;
         padding: 22px;
+        backdrop-filter: blur(10px) saturate(120%);
+        -webkit-backdrop-filter: blur(10px) saturate(120%);
+        background: rgba(255,255,255,0.16);
       }
 
       .story-title {
@@ -231,13 +244,15 @@
       }
 
       .intro-spacer {
+        --hero-screen-count: 3.6;
         height: 360vh;
+        height: 360svh;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      .intro-spacer { height: 100vh; }
+      .intro-spacer { height: 100vh; height: 100svh; }
       #scroll-video { display: none; }
       .story-panel:not(#panel-1) { display: none; }
       .story-panel,
@@ -822,18 +837,23 @@
     const mobileToggle = document.getElementById('mobile-toggle');
     let mobileMenuOpen = false;
     let ticking = false;
+    let headerScrolled = null;
 
     function updateHeader() {
-      if (window.scrollY > 50) {
+      ticking = false;
+      const scrolled = window.scrollY > 50;
+      if (scrolled === headerScrolled) return;
+      headerScrolled = scrolled;
+      if (scrolled) {
         header.classList.add('bg-kromah-stone/90', 'backdrop-blur-md', 'border-zinc-200', 'py-4');
         header.classList.remove('bg-transparent', 'border-transparent', 'py-6');
       } else {
         header.classList.add('bg-transparent', 'border-transparent', 'py-6');
         header.classList.remove('bg-kromah-stone/90', 'backdrop-blur-md', 'border-zinc-200', 'py-4');
       }
-      ticking = false;
     }
 
+    updateHeader();
     window.addEventListener('scroll', () => {
       if (!ticking) {
         window.requestAnimationFrame(updateHeader);
@@ -876,7 +896,8 @@
     const scrollMedia = document.getElementById("scroll-media");
     const scrollVideo = document.getElementById("scroll-video");
     const introSection = document.getElementById("intro");
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const scrollStory = document.querySelector(".scroll-story");
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const saveData = Boolean(navigator.connection && navigator.connection.saveData);
     const panels = [
       document.getElementById("panel-1"),
@@ -885,14 +906,30 @@
       document.getElementById("panel-4")
     ];
 
-    let scrollSceneTicking = false;
+    // The original cinematic asset is 30 fps. Keep at most one seek in flight
+    // and always replace a queued target with the latest scroll position.
+    const frameInterval = 1 / 30;
+    const seekInterval = 1000 / 30;
+    let sceneFrame = 0;
+    let seekTimer = 0;
+    let lastSeekAt = -Infinity;
+    let activePanel = 0;
+    let sceneVisible = true;
+    let videoFailed = false;
+    let staticHero = false;
+    let introLength = 0;
+    let scrubLength = 0;
+    let targetTime = 0;
 
     function setActivePanel(activeIndex) {
+      if (activeIndex === activePanel) return;
       panels.forEach((panel, index) => {
         const isActive = index === activeIndex;
+        if (index !== activePanel && !isActive) return;
         panel.classList.toggle("active", isActive);
         panel.setAttribute("aria-hidden", String(!isActive));
       });
+      activePanel = activeIndex;
     }
 
     function updatePanels(progress) {
@@ -903,54 +940,133 @@
       else setActivePanel(-1);
     }
 
-    function renderScrollScene() {
-      const introHeight = introSection.offsetHeight - window.innerHeight;
-      const scrollTop = Math.max(0, Math.min(window.scrollY, introHeight));
-      const progress = introHeight > 0 ? scrollTop / introHeight : 0;
-
-      updatePanels(progress);
-      if (Number.isFinite(scrollVideo.duration) && scrollVideo.readyState >= 2) {
-        const targetTime = progress * Math.max(0, scrollVideo.duration - 0.04);
-        if (Math.abs(scrollVideo.currentTime - targetTime) > 0.01) {
-          scrollVideo.currentTime = targetTime;
-        }
-      }
-
-      scrollSceneTicking = false;
+    function measureScene() {
+      introLength = introSection.offsetHeight;
+      const screens = parseFloat(getComputedStyle(introSection)
+        .getPropertyValue("--hero-screen-count")) || 4.2;
+      // The spacer uses small viewport units to avoid jumps as mobile
+      // browser controls expand and collapse.
+      scrubLength = Math.max(1, introLength * (1 - 1 / screens));
+      scheduleScene();
     }
 
-    function enableScrollVideo() {
-      if (reducedMotion || saveData) {
-        document.documentElement.classList.add("hero-static");
+    function scheduleScene() {
+      if (!sceneFrame) sceneFrame = requestAnimationFrame(renderScrollScene);
+    }
+
+    function clearSeekTimer() {
+      if (seekTimer) clearTimeout(seekTimer);
+      seekTimer = 0;
+    }
+
+    function requestLatestFrame() {
+      if (!sceneVisible || document.hidden || staticHero || videoFailed ||
+          scrollVideo.readyState < 1 || scrollVideo.seeking ||
+          !Number.isFinite(scrollVideo.duration)) return;
+
+      const difference = Math.abs(scrollVideo.currentTime - targetTime);
+      if (difference < frameInterval / 2) {
+        if (scrollVideo.readyState >= 2) scrollMedia.classList.add("video-ready");
+        return;
+      }
+
+      const elapsed = performance.now() - lastSeekAt;
+      if (elapsed < seekInterval) {
+        if (!seekTimer) {
+          seekTimer = setTimeout(() => {
+            seekTimer = 0;
+            scheduleScene();
+          }, Math.ceil(seekInterval - elapsed));
+        }
+        return;
+      }
+
+      clearSeekTimer();
+      lastSeekAt = performance.now();
+      try {
+        scrollVideo.currentTime = targetTime;
+      } catch {
+        // Some mobile browsers cannot seek until more data has arrived.
+        // Media readiness events will retry the current target.
+      }
+    }
+
+    function renderScrollScene() {
+      sceneFrame = 0;
+      const y = Math.max(0, window.scrollY);
+      const visible = y < introLength;
+
+      if (visible !== sceneVisible) {
+        sceneVisible = visible;
+        scrollMedia.classList.toggle("scene-offscreen", !visible);
+        scrollStory.classList.toggle("scene-offscreen", !visible);
+      }
+
+      if (!visible || document.hidden) {
+        clearSeekTimer();
+        setActivePanel(-1);
+        return;
+      }
+
+      if (staticHero) {
         setActivePanel(0);
         return;
       }
 
-      scrollVideo.src = scrollVideo.dataset.src;
+      const progress = Math.min(1, y / scrubLength);
+      updatePanels(progress);
 
-      scrollVideo.addEventListener("loadeddata", () => {
-        scrollMedia.classList.add("video-ready");
-        renderScrollScene();
-      }, { once: true });
-
-      scrollVideo.addEventListener("error", () => {
-        document.documentElement.classList.add("hero-static");
-      }, { once: true });
-
-      scrollVideo.load();
+      if (Number.isFinite(scrollVideo.duration)) {
+        const lastFrame = Math.max(0, scrollVideo.duration - frameInterval);
+        targetTime = Math.min(lastFrame,
+          Math.round(progress * lastFrame / frameInterval) * frameInterval);
+        requestLatestFrame();
+      }
     }
 
-    window.addEventListener("scroll", () => {
-      if (!scrollSceneTicking) {
-        scrollSceneTicking = true;
-        window.requestAnimationFrame(renderScrollScene);
+    function enableScrollVideo() {
+      staticHero = motionPreference.matches || saveData;
+      document.documentElement.classList.toggle("hero-static", staticHero);
+      if (staticHero) {
+        clearSeekTimer();
+        scrollMedia.classList.remove("video-ready");
+        if (scrollVideo.hasAttribute("src")) {
+          scrollVideo.removeAttribute("src");
+          scrollVideo.load();
+        }
+      } else if (!scrollVideo.hasAttribute("src") && !videoFailed) {
+        scrollVideo.src = scrollVideo.dataset.src;
+        scrollVideo.load();
       }
-    }, { passive: true });
+      measureScene();
+    }
 
-    window.addEventListener("resize", renderScrollScene);
+    // A completed seek or newly available frame catches up even after
+    // scrolling stops; the poster remains visible until a usable frame exists.
+    ["loadedmetadata", "loadeddata", "canplay", "seeked"].forEach(event => {
+      scrollVideo.addEventListener(event, scheduleScene);
+    });
 
+    scrollVideo.addEventListener("error", () => {
+      if (staticHero) return;
+      videoFailed = true;
+      clearSeekTimer();
+      scrollMedia.classList.remove("video-ready");
+      // Keep the original scroll length and all four text panels on the
+      // poster if video delivery fails, rather than jumping the page.
+      scheduleScene();
+    });
+
+    window.addEventListener("scroll", scheduleScene, { passive: true });
+    window.addEventListener("resize", measureScene, { passive: true });
+    window.addEventListener("pageshow", measureScene);
+    document.addEventListener("visibilitychange", scheduleScene);
+    if (motionPreference.addEventListener) {
+      motionPreference.addEventListener("change", enableScrollVideo);
+    } else if (motionPreference.addListener) {
+      motionPreference.addListener(enableScrollVideo);
+    }
     enableScrollVideo();
-    renderScrollScene();
   </script>
 </body>
 </html>
