@@ -1,0 +1,21 @@
+---
+layout: default
+title: The Kromah Journal
+description: Hair science, ingredient innovation, product reviews, case studies and industry perspectives from Kromah Lab.
+nav: insights
+---
+<main id="main"><section class="page-hero"><div class="wrap"><p class="eyebrow">Insights</p><h1>The Kromah <em>Journal.</em></h1><p class="lead">Perspectives on hair science, product innovation, professional practice and the evolving global beauty industry.</p></div></section>
+<section class="section white"><div class="wrap">
+  <h2>Latest insights</h2>
+  <div class="filters" aria-label="Filter journal articles">
+    <button class="filter" type="button" aria-pressed="true" data-topic="all">All</button>
+    {% assign topics = "Hair Science|Ingredients & Innovation|Product Reviews|Case Studies|Global Perspectives|Industry & Events" | split: "|" %}
+    {% for topic in topics %}<button class="filter" type="button" aria-pressed="false" data-topic="{{ topic | escape }}">{{ topic | escape }}</button>{% endfor %}
+  </div>
+  <div class="grid3" id="journal-grid">{% for post in site.posts %}<div class="journal-item" data-topic="{{ post.topic | escape }}">{% include post-card.html %}</div>{% endfor %}</div>
+  <p id="empty-results" role="status" hidden>No articles in this category yet. Check back for new perspectives.</p>
+  <noscript><style>.filters{display:none}</style></noscript>
+</div></section></main>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{const buttons=[...document.querySelectorAll('.filter')], items=[...document.querySelectorAll('.journal-item')], empty=document.getElementById('empty-results');buttons.forEach(b=>b.addEventListener('click',()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));let count=0;items.forEach(item=>{item.hidden=b.dataset.topic!=='all'&&item.dataset.topic!==b.dataset.topic;if(!item.hidden)count++;});empty.hidden=count>0;}));if(!items.length)empty.hidden=false;});
+</script>

@@ -1,0 +1,34 @@
+media:
+  input: assets/uploads
+  output: /assets/uploads
+  extensions: [jpg, jpeg, png, webp]
+  maxsize: 4MB
+  rename: safe
+content:
+  - name: journal
+    label: Kromah Journal
+    type: collection
+    path: _posts
+    filename: '{year}-{month}-{day}-{primary}.md'
+    view:
+      fields: [title, topic, published]
+      primary: title
+      search: [title, topic]
+    fields:
+      - {name: title, label: Article title, type: string, required: true}
+      - name: topic
+        label: Category
+        type: select
+        required: true
+        options:
+          values: [Hair Science, Ingredients & Innovation, Product Reviews, Case Studies, Global Perspectives, Industry & Events]
+      - {name: description, label: Summary for website and LinkedIn, type: text, required: true}
+      - {name: author, label: Author, type: string, default: Lucas J. Tamaio}
+      - {name: image, label: Cover image, type: image}
+      - {name: image_alt, label: Cover image description, type: string}
+      - {name: published, label: Publish on website, type: boolean, default: false}
+      - name: body
+        label: Article
+        type: rich-text
+        options:
+          format: markdown

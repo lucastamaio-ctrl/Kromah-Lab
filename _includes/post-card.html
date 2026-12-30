@@ -1,0 +1,8 @@
+<article class="post-card">
+  <a href="{{ post.url | relative_url }}" class="post-link">
+    {% if post.image %}<img src="{{ post.image | relative_url | escape }}" alt="{{ post.image_alt | default: '' | escape }}" loading="lazy" decoding="async" width="640" height="400">{% endif %}
+    <div class="post-text"><p class="eyebrow">{{ post.topic | default: 'Journal' | escape }} <span>·</span> <time datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: "%b %d, %Y" }}</time></p>
+      <h3>{{ post.title | escape }}</h3><p>{{ post.description | default: post.excerpt | strip_html | truncate: 175 | escape }}</p><span class="text-link">Read article ↗</span>
+    </div>
+  </a>
+</article>
