@@ -1,0 +1,13 @@
+<header class="site-header" id="site-header">
+  <div class="nav-wrap">
+    <a class="brand" href="/" aria-label="Kromah Lab home"><span class="brand-mark" aria-hidden="true"></span>Kromah Lab</a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Open menu"><span></span><span></span><span></span></button>
+    <nav class="main-nav" id="main-nav" aria-label="Main navigation">
+      <a href="/consulting/" {% if page.nav == 'consulting' %}aria-current="page"{% endif %}>Consulting</a>
+      <a href="/education/" {% if page.nav == 'education' %}aria-current="page"{% endif %}>Education</a>
+      <a href="/about/" {% if page.nav == 'about' %}aria-current="page"{% endif %}>About</a>
+      <a href="/insights/" {% if page.nav == 'insights' or page.layout == 'article' %}aria-current="page"{% endif %}>Insights</a>
+      <a class="nav-contact" href="/#contact">Contact</a>
+    </nav>
+  </div>
+</header>

@@ -1,0 +1,22 @@
+title: Kromah Lab
+description: Hair color and hair care consulting, product performance evaluation and science-led professional education.
+url: https://kromahlab.com
+baseurl: ""
+permalink: /insights/:title/
+timezone: America/Los_Angeles
+markdown: kramdown
+plugins:
+  - jekyll-sitemap
+exclude:
+  - frames
+  - migrated_prompt_history
+  - package.json
+  - README.md
+  - JOURNAL-GUIDE.md
+defaults:
+  - scope:
+      path: ""
+      type: posts
+    values:
+      layout: article
+      author: Lucas J. Tamaio
