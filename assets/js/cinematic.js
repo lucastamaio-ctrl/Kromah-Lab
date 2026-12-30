@@ -43,14 +43,14 @@
       if (progress < 0.12) setActivePanel(0);
       else if (progress < 0.35) setActivePanel(1);
       else if (progress < 0.61) setActivePanel(2);
-      else if (progress < 0.84) setActivePanel(3);
+      else if (progress < 0.91) setActivePanel(3);
       else setActivePanel(-1);
     }
 
     function measureScene() {
       introLength = introSection.offsetHeight;
       const screens = parseFloat(getComputedStyle(introSection)
-        .getPropertyValue("--hero-screen-count")) || 3.3;
+        .getPropertyValue("--hero-screen-count")) || 3;
       // The spacer uses small viewport units to avoid jumps as mobile
       // browser controls expand and collapse.
       scrubLength = Math.max(1, introLength * (1 - 1 / screens));
