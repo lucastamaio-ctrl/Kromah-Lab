@@ -1,0 +1,4 @@
+.filters,.menu-toggle,#scroll-video,.story-panel:not(#panel-1){display:none}
+.intro-spacer{height:100vh;height:100svh}
+#scroll-media,.scroll-story{position:absolute}
+@media(max-width:850px){.main-nav{display:flex;flex-direction:row;flex-wrap:wrap;gap:0 12px;padding:0 12px}.main-nav a{padding:5px 0;font-size:.7rem}main:not(.site-shell){padding-top:70px}}
