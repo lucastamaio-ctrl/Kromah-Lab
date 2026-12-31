@@ -34,11 +34,12 @@ jobs:
           PYTHON
       - name: Prepare browser verification
         run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/local.key" -out "$RUNNER_TEMP/local.crt"
           npm install --prefix "$RUNNER_TEMP" playwright@1.56.1
           cat > "$RUNNER_TEMP/check.cjs" <<'JS'
-          const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs'),http=require('http'),path=require('path');
+          const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs'),http=require('https'),path=require('path');
           const root=path.resolve(process.argv[2]);
-          const server=http.createServer((req,res)=>{
+          const server=http.createServer({key:fs.readFileSync(process.env.RUNNER_TEMP+'/local.key'),cert:fs.readFileSync(process.env.RUNNER_TEMP+'/local.crt')},(req,res)=>{
            const f=path.join(root,req.url.split('?')[0].replace(/\/$/,'/index.html'));
            if(!f.startsWith(root+'/')||!fs.existsSync(f)){res.writeHead(404).end();return}
            const size=fs.statSync(f).size;
@@ -48,20 +49,20 @@ jobs:
            if(req.headers.range){let a=req.headers.range.slice(6).split('-');start=+a[0];if(a[1])end=Math.min(end,+a[1]);res.statusCode=206;res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size)}
            res.setHeader('Content-Length',end-start+1);fs.createReadStream(f,{start,end}).pipe(res);
           }).listen(8888,'127.0.0.1');
-          const base='http://127.0.0.1:8888';
+          const base='https://127.0.0.1:8888';
           (async()=>{
           for(const engine of process.env.WEBKIT?[webkit]:[chromium]){
            const b=await engine.launch(engine===chromium?{executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--no-sandbox']}:{});
            try{
            for(const [width,height,scale] of [[1440,900,1],[1280,720,1],[834,1194,2],[1024,768,2],[390,844,3],[360,800,2],[320,568,2],[844,390,3],[568,320,2],[748,723,1]]){
-            const p=await b.newPage({viewport:{width,height},deviceScaleFactor:scale,isMobile:width<1000,hasTouch:scale>1});
+            const p=await b.newPage({ignoreHTTPSErrors:true,viewport:{width,height},deviceScaleFactor:scale,isMobile:width<1000,hasTouch:scale>1});
             p.setDefaultTimeout(15000);
             p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,170))});
             p.on('pageerror',e=>console.log(e.message));
             let errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(/violates|Refused to|content security policy/i.test(m.text())&&!/upgrade-insecure-requests/i.test(m.text()))errors.push(m.text())});
             await p.route('https://fonts.googleapis.com/**',r=>r.abort());
             await p.goto(base+'/');const V=p.locator('video');
-            await p.waitForTimeout(1100);
+            await p.waitForTimeout(200);
             console.log(await V.evaluate(v=>[v.readyState,v.networkState,v.error?.message,v.currentSrc,v.duration,v.videoWidth,v.canPlayType('video/mp4'),document.documentElement.className]));
             await p.waitForFunction(()=>document.querySelector('video').readyState>=1||document.documentElement.classList.contains('hero-static'));
             const w=await V.evaluate(v=>v.videoWidth);
@@ -84,7 +85,7 @@ jobs:
             assert.equal(await p.locator('.social a').count(),3);assert.deepEqual(errors,[]);
             await p.close();
            }
-           const p=await b.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});await p.route('https://fonts.googleapis.com/**',r=>r.abort());
+           const p=await b.newPage({ignoreHTTPSErrors:true,viewport:{width:390,height:844},reducedMotion:'reduce'});await p.route('https://fonts.googleapis.com/**',r=>r.abort());
            await p.goto(base);assert.equal(await p.locator('video').getAttribute('src'),null);
            if(!process.env.LOCAL){
            for(const sub of ['/about/','/consulting/','/education/','/education/liquid-hair/','/insights/']){
