@@ -24,7 +24,7 @@
     let videoFailed = false;
     let staticHero = false;
     let introLength = 0;
-    let scrubLength = 0;
+
     let targetTime = 0;
 
     function setActivePanel(activeIndex) {
@@ -39,21 +39,41 @@
       activePanel = activeIndex;
     }
 
-    function updatePanels(progress) {
-      if (progress < 0.12) setActivePanel(0);
-      else if (progress < 0.35) setActivePanel(1);
-      else if (progress < 0.61) setActivePanel(2);
-      else if (progress < 0.91) setActivePanel(3);
-      else setActivePanel(-1);
+    // The last molecule flares at frame 225. Letters appear at 232.
+    // Let the greeting rise under the mark while the last frames still play.
+    let presentedFrame = 0;
+    let endStart = 0;
+    let logoAt = 0;
+    function frameAt(y) {
+      if (y <= endStart) return Math.round(220 * y / endStart);
+      if (y <= logoAt) return 220 + Math.round(15 * (y - endStart) / (logoAt - endStart));
+      return Math.min(292,235 + Math.round(57 * (y - logoAt) / (introLength - logoAt)));
+    }
+
+    function updatePanels(frame) {
+      const visibleFrame = presentedFrame;
+      const late = frame >= 220 || visibleFrame >= 225;
+      // Avoid showing a left-hand panel over the opening portrait on large jumps.
+      if (frame >= 103 && visibleFrame < 36) { setActivePanel(-1); return; }
+      scrollMedia.classList.toggle('logo', frame >= 220);
+      if (late) { panels[3].style.removeProperty("opacity"); setActivePanel(-1); return; }
+      if (frame < 36) setActivePanel(0);
+      else if (frame < 103) setActivePanel(1);
+      else if (frame < 178) setActivePanel(2);
+      else {
+        panels[3].style.opacity = String(Math.min(1,(220-frame)/9,(frame-177)/6));
+        setActivePanel(3);
+      }
+      if (activePanel !== 3) panels[3].style.removeProperty('opacity');
     }
 
     function measureScene() {
       introLength = introSection.offsetHeight;
-      const screens = parseFloat(getComputedStyle(introSection)
-        .getPropertyValue("--hero-screen-count")) || 3;
-      // The spacer uses small viewport units to avoid jumps as mobile
-      // browser controls expand and collapse.
-      scrubLength = Math.max(1, introLength * (1 - 1 / screens));
+      const screens = parseFloat(getComputedStyle(introSection).getPropertyValue('--hero-screen-count')) || 2.8;
+      const unit = introLength / screens;
+      const stacked = matchMedia('(max-width:900px) and (min-height:561px), (max-width:560px) and (orientation:portrait)').matches;
+      endStart = Math.max(1,introLength - unit);
+      logoAt = introLength - unit * (stacked ? .59 : .79);
       scheduleScene();
     }
 
@@ -116,23 +136,25 @@
       }
 
       if (staticHero) {
+        presentedFrame = 0;
+        scrollMedia.classList.remove("logo");
         setActivePanel(0);
         return;
       }
 
-      const progress = Math.min(1, y / scrubLength);
-      updatePanels(progress);
+      const frame = frameAt(y);
+      updatePanels(frame);
 
       if (Number.isFinite(scrollVideo.duration)) {
         const lastFrame = Math.max(0, scrollVideo.duration - frameInterval);
         targetTime = Math.min(lastFrame,
-          Math.round(progress * lastFrame / frameInterval) * frameInterval);
+          frame * frameInterval);
         requestLatestFrame();
       }
     }
 
     function enableScrollVideo() {
-      staticHero = motionPreference.matches || saveData;
+      staticHero = motionPreference.matches || saveData || videoFailed;
       document.documentElement.classList.toggle("hero-static", staticHero);
       if (staticHero) {
         clearSeekTimer();
@@ -142,7 +164,10 @@
           scrollVideo.load();
         }
       } else if (!scrollVideo.hasAttribute("src") && !videoFailed) {
-        scrollVideo.src = scrollVideo.dataset.src;
+        const network = navigator.connection;
+        const pixels = Math.max(window.innerWidth,window.innerHeight) * (devicePixelRatio || 1);
+        const compact = pixels <= 1280 || (network && ['2g','slow-2g','3g'].includes(network.effectiveType));
+        scrollVideo.src = compact ? scrollVideo.dataset.compact : scrollVideo.dataset.src;
         scrollVideo.load();
       }
       measureScene();
@@ -151,17 +176,26 @@
     // A completed seek or newly available frame catches up even after
     // scrolling stops; the poster remains visible until a usable frame exists.
     ["loadedmetadata", "loadeddata", "canplay", "seeked"].forEach(event => {
-      scrollVideo.addEventListener(event, scheduleScene);
+      scrollVideo.addEventListener(event, () => {
+        if (!scrollVideo.seeking && scrollVideo.readyState >= 2) {
+          presentedFrame = Math.round(scrollVideo.currentTime * 30);
+          scrollMedia.classList.add("video-ready");
+        }
+        scheduleScene();
+      });
     });
 
     scrollVideo.addEventListener("error", () => {
       if (staticHero) return;
+      if (scrollVideo.getAttribute('src') === scrollVideo.dataset.compact) {
+        scrollVideo.src = scrollVideo.dataset.src;
+        scrollVideo.load();
+        return;
+      }
       videoFailed = true;
       clearSeekTimer();
       scrollMedia.classList.remove("video-ready");
-      // Keep the original scroll length and all four text panels on the
-      // poster if video delivery fails, rather than jumping the page.
-      scheduleScene();
+      enableScrollVideo();
     });
 
     window.addEventListener("scroll", scheduleScene, { passive: true });

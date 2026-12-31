@@ -14,8 +14,6 @@ nav: insights
   </div>
   <div class="grid3" id="journal-grid">{% for post in site.posts %}<div class="journal-item" data-topic="{{ post.topic | escape }}">{% include post-card.html %}</div>{% endfor %}</div>
   <p id="empty-results" role="status" hidden>No articles in this category yet. Check back for new perspectives.</p>
-  <noscript><style>.filters{display:none}</style></noscript>
+  
 </div></section></main>
-<script>
-document.addEventListener('DOMContentLoaded',()=>{const buttons=[...document.querySelectorAll('.filter')], items=[...document.querySelectorAll('.journal-item')], empty=document.getElementById('empty-results');buttons.forEach(b=>b.addEventListener('click',()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));let count=0;items.forEach(item=>{item.hidden=b.dataset.topic!=='all'&&item.dataset.topic!==b.dataset.topic;if(!item.hidden)count++;});empty.hidden=count>0;}));if(!items.length)empty.hidden=false;});
-</script>
+<script defer src="/assets/js/journal.js"></script>
