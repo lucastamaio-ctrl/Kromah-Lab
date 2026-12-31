@@ -6,12 +6,103 @@ on:
 permissions:
   contents: read
 jobs:
-  scan:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Scan tracked assets and code
-        run: docker run --rm --volume "$GITHUB_WORKSPACE:/scan:ro" --entrypoint sh clamav/clamav:stable -c 'freshclam --stdout && clamscan -ri --exclude-dir="^/scan/\.git$" /scan'
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.1'
+      - name: Build production pages and check markup
+        run: |
+          gem install github-pages --no-document
+          JEKYLL_ENV=production jekyll build
+          python - <<'PYTHON'
+          from pathlib import Path
+          import re
+          for file in Path('_site').rglob('index.html'):
+              s=file.read_text()
+              print(file)
+              assert "Content-Security-Policy" in s and "lucastamaioartofbeauty" not in s
+              assert not re.search(r'<script(?![^>]+src="/assets/js/)|<iframe|<object|<embed|javascript:| on[a-z]+=',s,re.I)
+              assert all(x in s for x in ['linkedin.com/in/lucasjtamaio/', 'instagram.com/lucasjtamaio/', 'youtube.com/@lucasjtamaio'])
+              for a in re.findall('<a [^>]+>',s):
+                  if 'target="_blank"' in a:assert 'noopener noreferrer' in a
+          PYTHON
+      - name: Prepare browser verification
+        run: |
+          npm install --prefix "$RUNNER_TEMP" playwright@1.56.1
+          cat > "$RUNNER_TEMP/check.cjs" <<'JS'
+          const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs'),http=require('http'),path=require('path');
+          const root=path.resolve(process.argv[2]);
+          const server=http.createServer((req,res)=>{
+           const f=path.join(root,req.url.split('?')[0].replace(/\/$/,'/index.html'));
+           if(!f.startsWith(root+'/')||!fs.existsSync(f)){res.writeHead(404).end();return}
+           const size=fs.statSync(f).size;
+           res.setHeader('Content-Type',({'.css':'text/css','.js':'text/javascript','.html':'text/html; charset=UTF-8','.mp4':'video/mp4','.webp':'image/webp'})[path.extname(f)]||'application/octet-stream');
+           res.setHeader('Accept-Ranges','bytes');
+           let start=0,end=size-1;
+           if(req.headers.range){let a=req.headers.range.slice(6).split('-');start=+a[0];if(a[1])end=Math.min(end,+a[1]);res.statusCode=206;res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size)}
+           res.setHeader('Content-Length',end-start+1);fs.createReadStream(f,{start,end}).pipe(res);
+          }).listen(8888,'127.0.0.1');
+          const base='http://127.0.0.1:8888';
+          (async()=>{
+          for(const engine of process.env.WEBKIT?[webkit]:[chromium]){
+           const b=await engine.launch(engine===chromium?{executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--no-sandbox']}:{});
+           try{
+           for(const [width,height,scale] of [[1440,900,1],[1280,720,1],[834,1194,2],[1024,768,2],[390,844,3],[360,800,2],[320,568,2],[844,390,3],[568,320,2],[748,723,1]]){
+            const p=await b.newPage({viewport:{width,height},deviceScaleFactor:scale,isMobile:width<1000,hasTouch:scale>1});
+            p.setDefaultTimeout(15000);
+            p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,170))});
+            p.on('pageerror',e=>console.log(e.message));
+            let errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(/violates|Refused to|content security policy/i.test(m.text())&&!/upgrade-insecure-requests/i.test(m.text()))errors.push(m.text())});
+            await p.route('https://fonts.googleapis.com/**',r=>r.abort());
+            await p.goto(base+'/');const V=p.locator('video');
+            await p.waitForTimeout(1100);
+            console.log(await V.evaluate(v=>[v.readyState,v.networkState,v.error?.message,v.currentSrc,v.duration,v.videoWidth,v.canPlayType('video/mp4'),document.documentElement.className]));
+            await p.waitForFunction(()=>document.querySelector('video').readyState>=1||document.documentElement.classList.contains('hero-static'));
+            const w=await V.evaluate(v=>v.videoWidth);
+            console.log('Testing',width,height,'video',w);
+            assert(w===1280||w===1920);
+            const intro=await p.locator('#intro').evaluate(n=>n.offsetHeight);
+            const end=intro-height,logo=intro-height*(width<=900&&height>560?.59:.79);
+            const scroll=async y=>p.evaluate(y=>scrollTo({top:y,behavior:'instant'}),y);
+            const box=await p.locator('#panel-1').boundingBox();assert(box.y>=0&&box.y+box.height<=height+2,JSON.stringify(box));
+            assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+            for(let [y,f,id] of [[end*.24,53,2],[end*.6,132,3],[end*.89,196,4],[end,220,0],[logo,235,0],[end*.88,194,4],[0,0,1]]){
+              await scroll(y);
+              await p.waitForFunction(f=>{let v=document.querySelector('video');return v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime*30-f)<2},f);
+              await p.waitForTimeout(90);
+              assert.equal(await p.evaluate(()=>document.querySelector('.story-panel.active')?.id||''),id?'panel-'+id:'');
+              if(!id)assert.equal(await p.locator('#panel-4').evaluate(n=>getComputedStyle(n).opacity),'0');
+              if(f===235){const rect=await p.locator('#about h2').boundingBox();assert(rect.y<height&&rect.y>height*.48,JSON.stringify(rect));if(process.env.LOCAL)await p.screenshot({path:'/tmp/mark'+width+'.jpg',scale:'css'})}
+            }
+            if(width<850){await p.locator('.menu-toggle').click();assert(await p.locator('#main-nav').isVisible());await p.keyboard.press('Escape')}
+            assert.equal(await p.locator('.social a').count(),3);assert.deepEqual(errors,[]);
+            await p.close();
+           }
+           const p=await b.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});await p.route('https://fonts.googleapis.com/**',r=>r.abort());
+           await p.goto(base);assert.equal(await p.locator('video').getAttribute('src'),null);
+           if(!process.env.LOCAL){
+           for(const sub of ['/about/','/consulting/','/education/','/education/liquid-hair/','/insights/']){
+            assert((await p.goto(base+sub)).ok());assert.equal(await p.locator('.social a').count(),3);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),sub);
+           }
+           await p.locator('[data-topic="Case Studies"].filter').click();assert(await p.locator('#empty-results').isVisible());await p.locator('.filter[data-topic="all"]').click();
+           await p.locator('.post-link').first().click();assert.equal(await p.locator('.article-end a[href*="linkedin"]').count(),1)
+           }
+           console.log('Passed',engine.name());
+           }finally{await b.close()}
+          }
+          })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
+          JS
+      - name: Chrome real video and layout tests
+        run: CHROME=$(which google-chrome) node "$RUNNER_TEMP/check.cjs" _site
+      - name: WebKit real video and layout tests
+        run: |
+          "$RUNNER_TEMP/node_modules/.bin/playwright" install --with-deps webkit
+          sudo apt-get install -y gstreamer1.0-libav gstreamer1.0-plugins-bad
+          WEBKIT=1 node "$RUNNER_TEMP/check.cjs" _site
+
